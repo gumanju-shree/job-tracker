@@ -78,7 +78,6 @@ button.danger{color:var(--rejected)}
     <label for="password">Password<input id="password" type="password" autocomplete="current-password"></label>
     <p class="msg" id="loginMsg" role="status" hidden></p>
     <button class="primary" id="signin" type="submit">Sign in</button>
-    <button id="forgot" type="button">Forgot password</button>
   </form>
 
   <div id="app" hidden>
@@ -122,10 +121,6 @@ button.danger{color:var(--rejected)}
   </div>
 </main>
 
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="firebase-config.js"></script>
 <script>
 (() => {
   const STATUSES = ["Applied","Screening","Interview","Offer","Rejected"];
@@ -289,54 +284,63 @@ button.danger{color:var(--rejected)}
   resetForm();
 
   const say = (text, bad) => { $("loginMsg").textContent = text; $("loginMsg").className = bad ? "msg err" : "msg"; $("loginMsg").hidden = !text; };
-  const config = window.FIREBASE_CONFIG || {};
-  if (!window.firebase || !config.apiKey || config.apiKey.startsWith("PASTE")) {
-    $("login").hidden = false;
-    $("signin").disabled = $("forgot").disabled = true;
-    say(window.firebase ? "Setup is not finished yet. Sign-in will work once Firebase is connected." : "Could not load sign-in. Check your connection and reload.", true);
-    return;
+
+  // Applications are saved in this browser only
+  const KEY = "job-tracker.jobs", SESSION = "job-tracker.signedin";
+  const SALT = "be4d4cd1b0fa995605cc5225cf21c03e", HASH = "3b40f057a905a0d8dde2fd39766caeee5e276145e05b3142802a5ae7beedf6ef";
+  const read = () => JSON.parse(localStorage.getItem(KEY) || "{}");
+  let listener = null;
+  const emit = () => listener?.({docs: Object.entries(read()).map(([id, d]) => ({id, data: () => d}))});
+  const change = fn => { const all = read(); fn(all); localStorage.setItem(KEY, JSON.stringify(all)); emit(); };
+  const store = {doc: id => ({
+    set: async d => change(all => { all[id] = d; }),
+    update: async d => change(all => { all[id] = {...all[id], ...d}; }),
+    delete: async () => change(all => { delete all[id]; })
+  })};
+
+  const hashOf = async text => {
+    const salt = Uint8Array.from(SALT.match(/../g), h => parseInt(h, 16));
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(text), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({name:"PBKDF2", hash:"SHA-256", salt, iterations:200000}, key, 256);
+    return [...new Uint8Array(bits)].map(n => n.toString(16).padStart(2, "0")).join("");
+  };
+
+  function show(signedIn) {
+    listener = null; col = null; jobs = []; loaded = false; confirming = null; filter = "All";
+    resetForm();
+    $("list").replaceChildren(); $("filters").replaceChildren(); $("resumes").replaceChildren();
+    $("search").value = ""; $("password").value = "";
+    $("backupText").value = ""; $("backupText").hidden = $("backupMsg").hidden = true;
+    $("save").disabled = $("backup").disabled = true;
+    $("login").hidden = signedIn; $("app").hidden = !signedIn;
+    if (!signedIn) return;
+    try {
+      col = store;
+      listener = snap => { jobs = snap.docs.map(d => ({...d.data(), id: d.id})); loaded = true; $("save").disabled = false; render(); };
+      emit();
+    } catch (e) {
+      $("summary").textContent = "Not loaded";
+      fail("This browser is blocking saved data. Turn off private browsing, then reload.");
+    }
   }
-  firebase.initializeApp(config);
-  const auth = firebase.auth();
-  let stop = null;
 
   $("login").addEventListener("submit", async ev => {
     ev.preventDefault();
     const email = $("email").value.trim(), password = $("password").value;
     if (!email || !password) return say("Enter your email and password.", true);
     $("signin").disabled = true; say("Signing in…");
-    try { await auth.signInWithEmailAndPassword(email, password); say(""); }
-    catch (e) { say(e.code === "auth/too-many-requests" ? "Too many tries. Wait a few minutes, then try again." : e.code === "auth/network-request-failed" ? "No connection. Try again." : "Wrong email or password.", true); }
+    try {
+      if (await hashOf(password) === HASH) { try { localStorage.setItem(SESSION, HASH); } catch (e) {} say(""); show(true); }
+      else say("Wrong password.", true);
+    } catch (e) { say("Could not sign in on this browser. Open the https link and try again.", true); }
     $("signin").disabled = false;
   });
-  $("forgot").onclick = async () => {
-    const email = $("email").value.trim();
-    if (!email) return say("Type your email first, then tap Forgot password.", true);
-    try { await auth.sendPasswordResetEmail(email); say("If that account exists, a reset email is on its way."); }
-    catch (e) { say("Could not send the reset email. Check the address and try again.", true); }
-  };
-  $("signout").onclick = () => auth.signOut();
+  $("signout").onclick = () => { try { localStorage.removeItem(SESSION); } catch (e) {} show(false); };
+  addEventListener("storage", ev => { if (ev.key === KEY) emit(); });
 
-  auth.onAuthStateChanged(user => {
-    stop?.(); stop = null;
-    col = null; jobs = []; loaded = false; confirming = null; filter = "All";
-    resetForm();
-    $("list").replaceChildren(); $("filters").replaceChildren(); $("resumes").replaceChildren();
-    $("search").value = ""; $("password").value = "";
-    $("backupText").value = ""; $("backupText").hidden = $("backupMsg").hidden = true;
-    $("save").disabled = $("backup").disabled = true;
-    $("login").hidden = !!user; $("app").hidden = !user;
-    if (!user) return;
-    $("summary").textContent = "Loading your applications…";
-    $("listMsg").textContent = "Loading…"; $("listMsg").className = "msg"; $("listMsg").hidden = false;
-    col = firebase.firestore().collection("users").doc(user.uid).collection("jobs");
-    stop = col.onSnapshot(snap => {
-      jobs = snap.docs.map(d => ({...d.data(), id: d.id}));
-      loaded = true;
-      $("save").disabled = false;
-      render();
-    }, () => { $("summary").textContent = "Not loaded"; fail("Could not load your applications. This account may not have access."); });
-  });
+  let remembered = false;
+  try { remembered = localStorage.getItem(SESSION) === HASH; } catch (e) {}
+  show(remembered);
 })();
 </script>
 </body>
