@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job application tracker</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: add form on top, status filters, then one list (cards on phone, rows on laptop) */
+:root{
+  --bg:#eef1f4; --card:#ffffff; --ink:#17212b; --muted:#5c6a79; --line:#d5dce3; --accent:#0f6e6a; --on-accent:#ffffff;
+  --applied:#2f62b5; --screening:#8a5a00; --interview:#7a3fa8; --offer:#1d7a3e; --rejected:#b23b3b;
+  --display:"Bricolage Grotesque",system-ui,sans-serif; --body:"IBM Plex Sans",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#10161c; --card:#19222b; --ink:#e8edf2; --muted:#9aa8b6; --line:#2d3946; --accent:#4fc0b8; --on-accent:#06201f;
+  --applied:#85adf0; --screening:#e0b256; --interview:#c99aef; --offer:#6fd093; --rejected:#f08c8c; color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#10161c; --card:#19222b; --ink:#e8edf2; --muted:#9aa8b6; --line:#2d3946; --accent:#4fc0b8; --on-accent:#06201f;
+  --applied:#85adf0; --screening:#e0b256; --interview:#c99aef; --offer:#6fd093; --rejected:#f08c8c; color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.45 var(--body)}
+main{max-width:920px;margin:0 auto;padding:20px 16px 56px;display:flex;flex-direction:column;gap:16px}
+h1{font:700 26px/1.15 var(--display);margin:0}
+h2{font:600 17px var(--display);margin:0}
+.sub{color:var(--muted);margin:2px 0 0}
+.panel,li{background:var(--card);border:1px solid var(--line);border-radius:10px}
+form{padding:14px;display:grid;gap:10px;grid-template-columns:1fr}
+form h2,.wide{grid-column:1/-1}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:500;color:var(--muted);min-width:0}
+input,select,button{font:400 16px var(--body);color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:0 10px;height:42px;min-width:0;width:100%}
+button{width:auto;cursor:pointer;font-weight:500}
+button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600;padding:0 18px}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filters button{height:36px;border-radius:18px;font-size:14px;padding:0 13px;font-variant-numeric:tabular-nums}
+.filters button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.msg{margin:0;color:var(--muted)}
+#login{max-width:380px;width:100%;margin:8vh auto 0;grid-template-columns:1fr}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+#app{display:flex;flex-direction:column;gap:16px}
+.msg.err{color:var(--rejected)}
+.msg.warn{color:var(--screening);font-weight:500}
+#open,#backup{align-self:flex-start}
+textarea{width:100%;font:13px var(--body);color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px}
+.due{display:inline-block;margin-top:6px;padding:2px 9px;border:1px solid var(--screening);border-radius:12px;color:var(--screening);font-size:13px;font-weight:600}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+li{padding:12px 14px;display:grid;gap:10px;grid-template-columns:1fr;border-left:4px solid var(--c)}
+.who{min-width:0;overflow-wrap:anywhere}
+.who strong{display:block;font-size:16px;font-weight:600}
+.who small{display:block;color:var(--muted);font-size:13px}
+.row-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.row-actions select{width:auto;flex:1 1 130px;color:var(--c);font-weight:600}
+.row-actions a,.row-actions button{height:42px;display:inline-flex;align-items:center;padding:0 12px;font-size:14px}
+.row-actions a{border:1px solid var(--line);border-radius:8px;color:var(--accent);text-decoration:none;font-weight:600}
+button.danger{color:var(--rejected)}
+@media (max-width:699px){#open{align-self:stretch}}
+@media (min-width:700px){
+  form{grid-template-columns:1fr 1fr}
+  li{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .row-actions select{flex:0 0 140px}
+}
+</style>
+</head>
+<body>
+<main>
+  <form class="panel" id="login" novalidate hidden>
+    <h1>Job application tracker</h1>
+    <label for="email">Email<input id="email" type="email" autocomplete="username"></label>
+    <label for="password">Password<input id="password" type="password" autocomplete="current-password"></label>
+    <p class="msg" id="loginMsg" role="status" hidden></p>
+    <button class="primary" id="signin" type="submit">Sign in</button>
+    <button id="forgot" type="button">Forgot password</button>
+  </form>
+
+  <div id="app" hidden>
+  <header class="top">
+  <div>
+    <h1>Job application tracker</h1>
+    <p class="sub" id="summary">Loading your applications…</p>
+  </div>
+  <button id="signout" type="button">Sign out</button>
+  </header>
+
+  <button class="primary" id="open" type="button">+ Add application</button>
+
+  <form class="panel" id="form" novalidate hidden>
+    <h2 id="formTitle">Add an application</h2>
+    <label for="company">Company name<input id="company" autocomplete="off" maxlength="120"></label>
+    <label for="position">Position<input id="position" autocomplete="off" maxlength="160"></label>
+    <label class="wide" for="link">Job link<input id="link" type="url" inputmode="url" autocomplete="off" maxlength="2000" placeholder="https://"></label>
+    <label for="applied">Date applied<input id="applied" type="date"></label>
+    <label for="status">Status<select id="status"></select></label>
+    <label class="wide" for="notes">Notes (optional)<input id="notes" autocomplete="off" maxlength="500" placeholder="Referral, recruiter name, next step"></label>
+    <label for="interview">Interview date (optional)<input id="interview" type="date"></label>
+    <label for="resume">Resume version (optional)<input id="resume" list="resumes" autocomplete="off" maxlength="80" placeholder="Support resume v2"></label>
+    <datalist id="resumes"></datalist>
+    <label class="wide" for="contact">Contact (optional)<input id="contact" autocomplete="off" maxlength="200" placeholder="Recruiter name and email"></label>
+    <p class="msg err wide" id="formError" role="alert" hidden></p>
+    <p class="msg warn wide" id="dupe" role="alert" hidden></p>
+    <div class="actions wide">
+      <button class="primary" id="save" type="submit" disabled>Add application</button>
+      <button id="cancel" type="button">Cancel</button>
+    </div>
+  </form>
+
+  <label for="search">Search<input id="search" type="search" placeholder="Company, position, contact or notes"></label>
+  <div class="filters" id="filters" role="group" aria-label="Filter by status"></div>
+  <p class="msg" id="listMsg" role="status">Loading…</p>
+  <ul id="list"></ul>
+  <button id="backup" type="button" disabled>Copy backup</button>
+  <p class="msg" id="backupMsg" role="status" hidden></p>
+  <textarea id="backupText" rows="6" readonly aria-label="Backup text" hidden></textarea>
+  </div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+(() => {
+  const STATUSES = ["Applied","Screening","Interview","Offer","Rejected"];
+  const $ = id => document.getElementById(id);
+  const FIELDS = ["company","position","link","applied","status","notes","interview","resume","contact"];
+  let col = null, jobs = [], filter = "All", editing = null, warned = false, confirming = null, loaded = false;
+
+  const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+  const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
+  const color = s => `var(--${(STATUSES.includes(s) ? s : "Applied").toLowerCase()})`;
+  const nice = d => /^\d{4}-\d{2}-\d{2}$/.test(d || "") ? new Date(d + "T00:00").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"}) : "";
+
+  const due = j => j.status === "Applied" && !!j.applied && (new Date(today()) - new Date(j.applied)) / 864e5 >= 7;
+  const plain = t => (t || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const linkKey = u => (u || "").trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/#.*$/, "").replace(/\/+$/, "");
+  const duplicate = d => jobs.find(j => j.id !== editing &&
+    ((d.link && linkKey(j.link) === linkKey(d.link)) || (plain(j.company) === plain(d.company) && plain(j.position) === plain(d.position))));
+
+  STATUSES.forEach(s => $("status").append(new Option(s, s)));
+
+  function fail(text) { $("listMsg").textContent = text; $("listMsg").className = "msg err"; $("listMsg").hidden = false; }
+  function formError(text) { $("formError").textContent = text; $("formError").hidden = !text; }
+  function showForm(open) { $("form").hidden = !open; $("open").hidden = open; }
+  function clearWarning() {
+    warned = false; $("dupe").hidden = true;
+    $("save").textContent = editing ? "Save changes" : "Add application";
+  }
+
+  function resetForm() {
+    editing = null;
+    $("form").reset();
+    $("applied").value = today();
+    $("formTitle").textContent = "Add an application";
+    clearWarning();
+    formError("");
+    showForm(false);
+  }
+
+  function startEdit(job) {
+    editing = job.id;
+    FIELDS.forEach(f => $(f).value = job[f] || "");
+    $("formTitle").textContent = "Edit application";
+    clearWarning();
+    formError("");
+    showForm(true);
+    $("form").scrollIntoView({behavior:"smooth", block:"start"});
+    $("company").focus({preventScroll:true});
+  }
+
+  async function write(action, what) {
+    try { await action(); return true; }
+    catch (e) { fail(`Could not ${what}. Check your connection and try again.`); return false; }
+  }
+
+  function row(job) {
+    const li = el("li"); li.style.setProperty("--c", color(job.status));
+    const who = el("div", {className:"who"});
+    who.append(el("strong", {textContent: job.company}), el("span", {textContent: job.position}));
+    const meta = [job.applied && "Applied " + nice(job.applied), job.notes].filter(Boolean).join(" · ");
+    if (meta) who.append(el("small", {textContent: meta}));
+    const extra = [job.interview && "Interview " + nice(job.interview), job.resume && "Resume: " + job.resume, job.contact && "Contact: " + job.contact].filter(Boolean).join(" · ");
+    if (extra) who.append(el("small", {textContent: extra}));
+
+    if (due(job)) who.append(el("span", {className:"due", textContent:"Follow up: no reply in a week or more"}));
+
+    const acts = el("div", {className:"row-actions"});
+    const sel = el("select"); sel.id = "s-" + job.id; sel.setAttribute("aria-label", "Status for " + job.company);
+    STATUSES.forEach(s => sel.append(new Option(s, s)));
+    sel.value = job.status;
+    sel.onchange = () => write(() => col.doc(job.id).update({status: sel.value}), "change the status");
+    acts.append(sel);
+
+    if (/^https?:\/\//i.test(job.link || "")) acts.append(el("a", {href: job.link, target:"_blank", rel:"noopener noreferrer", textContent:"Open job"}));
+
+    const edit = el("button", {type:"button", textContent:"Edit"});
+    edit.onclick = () => startEdit(job);
+    const del = el("button", {type:"button", className:"danger", textContent: confirming === job.id ? "Confirm delete" : "Delete"});
+    del.onclick = async () => {
+      if (confirming !== job.id) { confirming = job.id; render(); return; }
+      confirming = null;
+      if (await write(() => col.doc(job.id).delete(), "delete it") && editing === job.id) resetForm();
+    };
+    acts.append(edit, del);
+    if (confirming === job.id) {
+      const keep = el("button", {type:"button", textContent:"Keep"});
+      keep.onclick = () => { confirming = null; render(); };
+      acts.append(keep);
+    }
+    li.append(who, acts);
+    return li;
+  }
+
+  function render() {
+    if (!loaded) return;
+    const match = (j, s) => s === "All" || (s === "Follow up" ? due(j) : j.status === s);
+    const count = s => jobs.filter(j => match(j, s)).length;
+    $("filters").replaceChildren(...["All", "Follow up", ...STATUSES].map(s => {
+      const b = el("button", {type:"button", textContent:`${s} ${count(s)}`});
+      b.setAttribute("aria-pressed", String(filter === s));
+      b.onclick = () => { filter = s; render(); };
+      return b;
+    }));
+    const week = jobs.filter(j => j.applied && (new Date(today()) - new Date(j.applied)) / 864e5 < 7).length;
+    $("summary").textContent = jobs.length ? `${jobs.length} applied, ${week} in the last 7 days` : "No applications yet";
+
+    const q = $("search").value.trim().toLowerCase();
+    const shown = jobs
+      .filter(j => match(j, filter))
+      .filter(j => !q || `${j.company} ${j.position} ${j.notes || ""} ${j.contact || ""} ${j.resume || ""}`.toLowerCase().includes(q))
+      .sort((a,b) => (b.applied || "").localeCompare(a.applied || "") || (b.created || 0) - (a.created || 0));
+    $("list").replaceChildren(...shown.map(row));
+    $("resumes").replaceChildren(...[...new Set(jobs.map(j => j.resume).filter(Boolean))].map(v => el("option", {value: v})));
+    $("backup").disabled = !jobs.length;
+    $("listMsg").className = "msg";
+    $("listMsg").hidden = shown.length > 0;
+    $("listMsg").textContent = jobs.length ? "Nothing matches. Clear the search or choose All." : "Tap Add application to record your first one.";
+  }
+
+  $("form").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    if (!col) return;
+    const data = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()]));
+    if (!data.company || !data.position) return formError("Enter the company name and the position.");
+    if (data.link && !/^https?:\/\//i.test(data.link)) data.link = "https://" + data.link;
+    formError("");
+    const same = !warned && duplicate(data);
+    if (same) {
+      warned = true;
+      $("dupe").textContent = `You may have added this already: ${same.position} at ${same.company}${same.applied ? ", applied " + nice(same.applied) : ""}.`;
+      $("dupe").hidden = false;
+      $("save").textContent = editing ? "Save anyway" : "Add anyway";
+      return;
+    }
+    $("save").disabled = true;
+    const id = editing;
+    const ok = await write(() => id ? col.doc(id).update(data) : col.doc(crypto.randomUUID()).set({...data, created: Date.now()}), "save");
+    $("save").disabled = false;
+    if (ok) resetForm(); else formError("Not saved. Your entry is still here, so try again.");
+  });
+  $("cancel").onclick = resetForm;
+  // Tab-separated, so it pastes into Excel or Google Sheets as columns
+  const HEADINGS = {company:"Company", position:"Position", link:"Job link", applied:"Date applied", status:"Status", notes:"Notes", interview:"Interview date", resume:"Resume version", contact:"Contact"};
+  const cell = v => String(v || "").replace(/[\t\r\n]+/g, " ").replace(/^([=+\-@])/, "'$1");
+  $("backup").onclick = async () => {
+    const text = [FIELDS.map(f => HEADINGS[f]), ...jobs.map(j => FIELDS.map(f => cell(j[f])))].map(r => r.join("\t")).join("\n");
+    $("backupMsg").hidden = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      $("backupText").hidden = true;
+      $("backupMsg").textContent = `Copied ${jobs.length} ${jobs.length === 1 ? "application" : "applications"}. Paste into Excel or Google Sheets.`;
+    } catch (e) {
+      $("backupText").value = text;
+      $("backupText").hidden = false;
+      $("backupText").select();
+      $("backupMsg").textContent = "Copying was blocked. Copy the selected text below.";
+    }
+  };
+  $("open").onclick = () => { showForm(true); $("company").focus(); };
+  $("form").addEventListener("input", clearWarning);
+  $("search").oninput = render;
+  resetForm();
+
+  const say = (text, bad) => { $("loginMsg").textContent = text; $("loginMsg").className = bad ? "msg err" : "msg"; $("loginMsg").hidden = !text; };
+  const config = window.FIREBASE_CONFIG || {};
+  if (!window.firebase || !config.apiKey || config.apiKey.startsWith("PASTE")) {
+    $("login").hidden = false;
+    $("signin").disabled = $("forgot").disabled = true;
+    say(window.firebase ? "Setup is not finished yet. Sign-in will work once Firebase is connected." : "Could not load sign-in. Check your connection and reload.", true);
+    return;
+  }
+  firebase.initializeApp(config);
+  const auth = firebase.auth();
+  let stop = null;
+
+  $("login").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const email = $("email").value.trim(), password = $("password").value;
+    if (!email || !password) return say("Enter your email and password.", true);
+    $("signin").disabled = true; say("Signing in…");
+    try { await auth.signInWithEmailAndPassword(email, password); say(""); }
+    catch (e) { say(e.code === "auth/too-many-requests" ? "Too many tries. Wait a few minutes, then try again." : e.code === "auth/network-request-failed" ? "No connection. Try again." : "Wrong email or password.", true); }
+    $("signin").disabled = false;
+  });
+  $("forgot").onclick = async () => {
+    const email = $("email").value.trim();
+    if (!email) return say("Type your email first, then tap Forgot password.", true);
+    try { await auth.sendPasswordResetEmail(email); say("If that account exists, a reset email is on its way."); }
+    catch (e) { say("Could not send the reset email. Check the address and try again.", true); }
+  };
+  $("signout").onclick = () => auth.signOut();
+
+  auth.onAuthStateChanged(user => {
+    stop?.(); stop = null;
+    col = null; jobs = []; loaded = false; confirming = null; filter = "All";
+    resetForm();
+    $("list").replaceChildren(); $("filters").replaceChildren(); $("resumes").replaceChildren();
+    $("search").value = ""; $("password").value = "";
+    $("backupText").value = ""; $("backupText").hidden = $("backupMsg").hidden = true;
+    $("save").disabled = $("backup").disabled = true;
+    $("login").hidden = !!user; $("app").hidden = !user;
+    if (!user) return;
+    $("summary").textContent = "Loading your applications…";
+    $("listMsg").textContent = "Loading…"; $("listMsg").className = "msg"; $("listMsg").hidden = false;
+    col = firebase.firestore().collection("users").doc(user.uid).collection("jobs");
+    stop = col.onSnapshot(snap => {
+      jobs = snap.docs.map(d => ({...d.data(), id: d.id}));
+      loaded = true;
+      $("save").disabled = false;
+      render();
+    }, () => { $("summary").textContent = "Not loaded"; fail("Could not load your applications. This account may not have access."); });
+  });
+})();
+</script>
+</body>
+</html>
